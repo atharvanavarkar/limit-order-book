@@ -6,6 +6,7 @@
 #include <list>
 #include <map>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 struct Trade
@@ -34,6 +35,27 @@ public:
     void printOrderBook() const;
     void printTrades() const;
     const std::vector<Trade> &getTrades() const { return trades; }
+
+    // {price, total quantity} per level, best price first
+    std::vector<std::pair<double, int>> levels(Side side) const
+    {
+        std::vector<std::pair<double, int>> out;
+        auto collect = [&](const auto &book)
+        {
+            for (const auto &[price, level] : book)
+            {
+                int total = 0;
+                for (const Order &o : level)
+                    total += o.quantity;
+                out.emplace_back(price, total);
+            }
+        };
+        if (side == Side::BUY)
+            collect(bids);
+        else
+            collect(asks);
+        return out;
+    }
 
 private:
     template <class Book, class Crosses>
