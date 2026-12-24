@@ -2,8 +2,9 @@
 #define ORDERBOOK_H
 
 #include "Order.h"
+#include <functional>
+#include <list>
 #include <map>
-#include <queue>
 #include <unordered_map>
 #include <vector>
 
@@ -18,21 +19,25 @@ struct Trade
 class OrderBook
 {
 private:
-    std::map<double, std::queue<Order>, std::greater<double>> bids;
-    std::map<double, std::queue<Order>, std::greater<double>> asks;
+    using Level = std::list<Order>;
 
-    std::unordered_map<int, Order> orderMap;
+    std::map<double, Level, std::greater<double>> bids; // highest first
+    std::map<double, Level> asks;                       // lowest first
+
+    // ID -> position of the resting order inside its price level
+    std::unordered_map<int, Level::iterator> orderMap;
     std::vector<Trade> trades;
 
 public:
-    void addOrder(const Order &order);
-    void cancelOrder(int orderId);
-    void printOrderBook();
-    void printTrades();
+    bool addOrder(const Order &order); // false if rejected
+    bool cancelOrder(int orderId);     // false if not resting
+    void printOrderBook() const;
+    void printTrades() const;
+    const std::vector<Trade> &getTrades() const { return trades; }
 
 private:
-    void matchBuy(Order order);
-    void matchSell(Order order);
+    template <class Book, class Crosses>
+    void match(Order &incoming, Book &opposite, Crosses crosses);
 };
 
 #endif
