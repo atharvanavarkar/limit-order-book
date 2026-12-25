@@ -1,47 +1,33 @@
-# Limit Order Book (C++)
+# Limit Order Book
 
-A small C++17 limit order book implementation with:
+A C++17 matching engine with price-time priority, a REST API, SQLite persistence and a Next.js dashboard.
 
-- Buy and sell order entry
-- Price-time priority queues
-- Automatic matching on crossing prices
-- Order cancellation by ID
+## Features
+- Limit orders, partial fills, cancel
+- Event log in SQLite, replayed on restart
+- Live book, price chart, order and trade history
 
-## Build
-
-```bash
-mkdir build
-cd build
-cmake ..
-cmake --build .
+## Run (Windows, MSYS2 MinGW64)
+```
+g++ -std=c++17 -D_WIN32_WINNT=0x0A00 -Iinclude src/server.cpp src/OrderBook.cpp -o server.exe -lsqlite3 -lws2_32
+.\server.exe
+cd web
+npm install
+npm run dev
 ```
 
-## Run
-
-From the `build` directory:
-
-```bash
-./orderbook
+## Test
+```
+g++ -std=c++17 -Iinclude tests/test.cpp src/OrderBook.cpp -o test.exe -lsqlite3
+.\test.exe
 ```
 
-On Windows (PowerShell), executable is typically:
+## Benchmark
+Matching engine only (no network or database), 1M synthetic orders, single thread, `-O2`:
 
-```powershell
-.\Debug\orderbook.exe
-```
+| Add p50 | Add p99 | Cancel p99 | Throughput |
+|---|---|---|---|
+| 200 ns | 700 ns | 300 ns | ~3.5M orders/sec |
 
-## Project Structure
-
-```text
-limit-order-book/
-│── CMakeLists.txt
-│── README.md
-│
-├── include/
-│   ├── Order.h
-│   ├── OrderBook.h
-│
-├── src/
-│   ├── OrderBook.cpp
-│   ├── main.cpp
-```
+## Limitations
+No authentication or rate limiting. Prices are floating point.

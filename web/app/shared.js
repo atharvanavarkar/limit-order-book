@@ -1,7 +1,7 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
 
-export const API = "http://localhost:8080";
+export const API = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8080";
 
 export function usePoll(path) {
   const [data, setData] = useState(null);

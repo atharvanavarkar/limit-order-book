@@ -1,4 +1,5 @@
-#include "OrderBook.h"
+#include "Exchange.h"
+#include <cstdlib>
 #include "../third_party/httplib.h"
 #include "../third_party/json.hpp"
 #include <chrono>
@@ -10,21 +11,14 @@
 
 using json = nlohmann::json;
 
-struct Info
-{
-    std::string side;
-    double price;
-    int quantity, filled;
-    bool cancelled;
-};
-
 int main()
 {
-    OrderBook book;
+    const char *path = std::getenv("DB_PATH");
+    Exchange exchange(path ? path : "orderbook.db");
+    OrderBook &book = exchange.book;
+    auto &orders = exchange.orders;
+    auto &times = exchange.times;
     std::mutex lock; // requests arrive on several threads
-    int nextId = 1;
-    std::map<int, Info> orders;   // every accepted order
-    std::vector<long long> times; // when each trade happened (ms)
     httplib::Server server;
 
     server.set_default_headers({{"Access-Control-Allow-Origin", "*"},
@@ -53,11 +47,8 @@ int main()
             return reply(res, {{"error", "price or quantity out of range"}}, 400);
 
         std::lock_guard<std::mutex> guard(lock);
-        const int id = nextId++;
-        orders[id] = {in["side"].get<std::string>(), price, static_cast<int>(quantity), 0, false};
         const size_t before = book.getTrades().size();
-        book.addOrder(Order(id, price, static_cast<int>(quantity),
-                            in["side"] == "buy" ? Side::BUY : Side::SELL));
+        const int id = exchange.add(in["side"] == "buy" ? Side::BUY : Side::SELL, price, static_cast<int>(quantity));
 
         json fills = json::array();
         for (size_t i = before; i < book.getTrades().size(); ++i)
@@ -65,8 +56,6 @@ int main()
             const Trade &t = book.getTrades()[i];
             orders[t.buyOrderId].filled += t.quantity;
             orders[t.sellOrderId].filled += t.quantity;
-            times.push_back(std::chrono::duration_cast<std::chrono::milliseconds>(
-                                std::chrono::system_clock::now().time_since_epoch()).count());
             fills.push_back({{"price", t.price}, {"quantity", t.quantity}});
         }
         reply(res, {{"id", id}, {"fills", fills}}, 201); });
@@ -75,9 +64,8 @@ int main()
                   {
         std::lock_guard<std::mutex> guard(lock);
         const int id = std::stoi(req.matches[1].str());
-        if (!book.cancelOrder(id))
+        if (!exchange.cancel(id))
             return reply(res, {{"error", "order not found"}}, 404);
-        orders[id].cancelled = true;
         reply(res, {{"cancelled", true}}); });
 
     server.Get("/book", [&](const httplib::Request &, httplib::Response &res)
@@ -99,7 +87,7 @@ int main()
         {
             const Info &o = it->second;
             const char *status = o.cancelled ? "Cancelled" : o.filled == o.quantity ? "Filled" : o.filled ? "Partly filled" : "Open";
-            out.push_back({{"id", it->first}, {"side", o.side}, {"price", o.price},
+            out.push_back({{"id", it->first}, {"side", o.side == Side::BUY ? "buy" : "sell"}, {"price", o.price},
                            {"quantity", o.quantity}, {"filled", o.filled}, {"status", status}});
         }
         reply(res, out); });
@@ -116,7 +104,7 @@ int main()
         reply(res, out); });
 
     std::cout << "API running on http://localhost:8080" << std::endl;
-    if (!server.listen("0.0.0.0", 8080))
+    if (!server.listen("0.0.0.0", std::getenv("PORT") ? std::atoi(std::getenv("PORT")) : 8080))
     {
         std::cerr << "Could not start: is port 8080 in use?\n";
         return 1;
