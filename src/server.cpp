@@ -27,6 +27,38 @@ int main()
     server.Options(".*", [](const httplib::Request &, httplib::Response &res)
                    { res.status = 204; });
 
+    // Rate limit: 60 order/cancel requests per IP per minute
+    server.set_payload_max_length(1024);
+    const bool trustProxy = std::getenv("TRUST_PROXY") != nullptr; // set only behind a proxy
+    std::mutex limitLock;
+    std::map<std::string, int> hits;
+    auto window = std::chrono::steady_clock::now();
+    server.set_pre_routing_handler([&](const httplib::Request &req, httplib::Response &res) {
+        if (req.method != "POST" && req.method != "DELETE")
+            return httplib::Server::HandlerResponse::Unhandled;
+
+        std::string ip = req.remote_addr;
+        if (trustProxy && req.has_header("X-Forwarded-For"))
+        {
+            const std::string chain = req.get_header_value("X-Forwarded-For");
+            ip = chain.substr(chain.find_last_of(", ") + 1); // entry added by the proxy
+        }
+
+        std::lock_guard<std::mutex> guard(limitLock);
+        const auto now = std::chrono::steady_clock::now();
+        if (now - window >= std::chrono::minutes(1))
+        {
+            hits.clear();
+            window = now;
+        }
+        if (++hits[ip] <= 60)
+            return httplib::Server::HandlerResponse::Unhandled;
+
+        res.status = 429;
+        res.set_content(R"({"error":"too many requests, wait a minute"})", "application/json");
+        return httplib::Server::HandlerResponse::Handled;
+    });
+
     auto reply = [](httplib::Response &res, const json &body, int status = 200)
     {
         res.status = status;
